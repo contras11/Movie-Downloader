@@ -93,8 +93,8 @@ class YtDlpJob:
             "speed=%(progress.speed)s"
         )
 
-        # 出力名（タイトルを使う）
-        outtmpl = os.path.join(self.download_dir, "%(title)s [%(id)s].%(ext)s")
+        # 保存先の%記法を展開しないよう、ファイル名テンプレートと分ける。
+        outtmpl = "%(title)s [%(id)s].%(ext)s"
 
         cmd = [
             "yt-dlp",
@@ -112,6 +112,8 @@ class YtDlpJob:
         else:
             cmd += ["--merge-output-format", self.merge_output_format]
         cmd += [
+            "--paths",
+            os.path.abspath(self.download_dir),
             "-o",
             outtmpl,
             "--progress-template",

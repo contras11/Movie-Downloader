@@ -105,6 +105,23 @@ def test_run_one_cancels_process_created_during_cancellation():
     assert job.terminate.call_count >= 1
 
 
+@pytest.mark.parametrize("cancel_during", ["start", "wait"])
+def test_run_one_reports_cancellation_when_process_exits_zero(cancel_during):
+    """中断中に親が正常終了しても、未完了のジョブを成功扱いしない。"""
+    controller = CancelController()
+    job = Mock(spec=YtDlpJob, output_path=None, stderr_tail="")
+    job.wait.return_value = 0
+
+    def cancel():
+        controller.cancel_all("user")
+        return 0
+
+    getattr(job, cancel_during).side_effect = cancel
+
+    assert _run_one(job, controller) == (130, None, "")
+    job.terminate.assert_called()
+
+
 def test_failure_cancels_queue_before_worker_returns():
     """主スレッドのポーリングを待たず、失敗直後に開始待ちを中断する"""
     controller = CancelController()

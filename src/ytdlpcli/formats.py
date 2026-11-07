@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import os
+import signal
 import subprocess
 from dataclasses import dataclass
 from typing import List, Optional
@@ -40,13 +42,24 @@ def fetch_info_json(url: str) -> dict:
     # -J はJSON、--no-playlistで単体、--no-warningsでノイズ低減
     cmd = ["yt-dlp", "-J", "--no-playlist", "--no-warnings", "--", url]
     try:
-        result = subprocess.run(
+        with subprocess.Popen(
             cmd,
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
             errors="replace",
-            timeout=FORMAT_FETCH_TIMEOUT_SECONDS,
-        )
+            start_new_session=True,
+        ) as process:
+            try:
+                stdout, stderr = process.communicate(timeout=FORMAT_FETCH_TIMEOUT_SECONDS)
+            except BaseException:
+                # タイムアウトや入力中断では、出力を保持する補助プロセスも停止する。
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                process.communicate()
+                raise
     except FileNotFoundError as e:
         raise YtdlpNotFoundError() from e
     except subprocess.TimeoutExpired as exc:
@@ -54,10 +67,10 @@ def fetch_info_json(url: str) -> dict:
             f"フォーマット情報の取得が{FORMAT_FETCH_TIMEOUT_SECONDS}秒でタイムアウトしました"
         ) from exc
 
-    if result.returncode != 0:
-        raise FormatFetchError(result.stderr.strip() or "yt-dlp -J failed")
+    if process.returncode != 0:
+        raise FormatFetchError(stderr.strip() or "yt-dlp -J failed")
     try:
-        info = json.loads(result.stdout)
+        info = json.loads(stdout)
     except json.JSONDecodeError as exc:
         raise FormatFetchError("yt-dlpのフォーマット情報を解析できませんでした") from exc
     if not isinstance(info, dict):

@@ -100,11 +100,10 @@ def _run_one(
             # process生成とキャンセルが競合しても、起動後にもう一度停止を保証する。
             job.terminate()
         rc = job.wait()
-        if rc != 0:
-            if controller.cancel_event.is_set():
-                rc = 130
-            elif not continue_on_error:
-                controller.cancel_all("error")
+        if controller.cancel_event.is_set():
+            rc = 130
+        elif rc != 0 and not continue_on_error:
+            controller.cancel_all("error")
         return (rc, job.output_path, job.stderr_tail)
     except YtdlpNotFoundError:
         controller.cancel_all("dependency_error")

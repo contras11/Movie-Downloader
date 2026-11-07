@@ -101,6 +101,19 @@ def test_url_cannot_be_interpreted_as_an_option(audio_only):
     assert job._build_command()[-2:] == ["--", job.url]
 
 
+@pytest.mark.parametrize("folder", ["%(id)s", "%%", "100% complete", "thumbnail:videos"])
+def test_build_command_keeps_download_directory_out_of_template(tmp_path, monkeypatch, folder):
+    """保存先の記号をテンプレートや出力種別として解釈させない。"""
+    monkeypatch.chdir(tmp_path)
+    job = YtDlpJob("https://example.invalid", "best", folder, "mp4", 0)
+
+    cmd = job._build_command()
+
+    assert cmd[cmd.index("--paths") + 1] == str(tmp_path / folder)
+    template = cmd[cmd.index("-o") + 1]
+    assert template % {"title": "Video", "id": "id", "ext": "mp4"} == "Video [id].mp4"
+
+
 @pytest.fixture
 def local_job(tmp_path, monkeypatch):
     """ネットワークや設定を使わず、実際の子プロセスを検証する。"""
