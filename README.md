@@ -210,7 +210,7 @@ src/ytdlpcli/
 - 終了コードは、成功が`0`、ダウンロード失敗が`1`、入力・設定・依存エラーが`2`、ユーザーによる中断が`130`です。
 - v0.1.0で進捗表示の問題を修正し、コードベースをリファクタリングしました。
 
-FFmpeg 9.0.2には細工されたMP4を処理するとスタックを使い切り、FFmpegが停止する脆弱性[CVE-2026-107678](https://www.vulncheck.com/advisories/ffmpeg-through-9.0.2-stack-exhaustion-via-recursive-free-of-pssh-boxes)があります。[上流の修正](https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/24593)は取り込まれていますが、2026年11月8日に確認した[Homebrewの安定版](https://formulae.brew.sh/formula/ffmpeg)9.0.2には含まれていません。この脆弱性は本アプリ側の修正では解消しておらず、FFmpegの修正版への更新が必要です。
+FFmpeg 9.0.2以前には細工されたMP4を処理するとスタックを使い切って停止する脆弱性があります（[CVE-2026-107678](https://www.vulncheck.com/advisories/ffmpeg-through-9.0.2-stack-exhaustion-via-recursive-free-of-pssh-boxes)）。この問題は[FFmpeg 9.1](https://github.com/FFmpeg/FFmpeg/blob/n9.1/libavutil/encryption_info.c)で修正されています。[Homebrew](https://formulae.brew.sh/formula/ffmpeg)で旧版をインストールしている場合は `brew upgrade ffmpeg` で更新してください。
 
 ## 開発とテスト
 

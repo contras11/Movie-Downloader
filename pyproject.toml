@@ -9,7 +9,9 @@ description = "Interactive yt-dlp downloader for macOS with Rich progress, forma
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
-  "rich>=14.3.4,<15",
+  "rich>=15.0.0,<16",
+  # Richの間接依存。Markdownの処理に長時間かかる問題を修正した版を要求する。
+  "markdown-it-py>=4.3.0",
   # Richの間接依存で、既知の脆弱性を修正した版を要求する。
   "pygments>=2.20.0,<3",
 ]
