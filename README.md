@@ -192,13 +192,12 @@ ytdlpcli run --workers 3 --retries 5
 
 ```
 src/ytdlpcli/
-├── cli.py           # コマンドラインインターフェース
-├── config.py        # 設定管理
-├── exceptions.py    # カスタム例外クラス
-├── formats.py       # フォーマット取得・解析
-├── job_manager.py   # ジョブ管理と並列実行
-├── runner.py        # yt-dlp実行と進捗管理
-└── ui.py            # Rich UIコンポーネント
+├── cli.py           # 起動時に各層の処理を組み合わせる
+├── domain/          # 設定の検証、画質の優先順位、終了コードの判定
+├── application/     # 設定の復旧、形式の選択、並列実行と中断
+├── infrastructure/  # JSONの読み書き、yt-dlpの実行、シグナルの処理
+├── presentation/    # 引数の解析、対話入力、進捗と結果の表示
+└── exceptions.py    # 各層で共有する例外
 ```
 
 ## 動作メモ
@@ -223,6 +222,7 @@ python -m pytest -q
 ```
 
 GitHub ActionsではPython 3.14と3.15で同じテストを実行します。
+`tests/test_architecture.py` では、`domain` と `application` が画面表示や外部コマンドの実装を直接インポートしていないかを確認します。各層の役割と依存方向は[設計記録](docs/adr/0001-dependency-direction.md)を参照してください。
 
 ## トラブルシュート / FAQ
 
