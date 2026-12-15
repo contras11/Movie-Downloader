@@ -42,7 +42,7 @@ pipx install -e .
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install --upgrade "pip>=26.2.2"
+python -m pip install --upgrade "pip>=26.3.1"
 python -m pip install -e ".[dev]"
 ```
 
@@ -217,7 +217,7 @@ FFmpeg 9.0.2以前には細工されたMP4を処理するとスタックを使�
 開発依存を含めてインストールし、テストを実行します。
 
 ```bash
-python -m pip install --upgrade "pip>=26.2.2"
+python -m pip install --upgrade "pip>=26.3.1"
 python -m pip install -e ".[dev]"
 python -m pytest -q
 ```

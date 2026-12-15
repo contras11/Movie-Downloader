@@ -25,7 +25,7 @@ jobs:
           cache: pip
       - name: 開発依存をインストール
         run: |
-          python -m pip install --upgrade "pip>=26.2.2"
+          python -m pip install --upgrade "pip>=26.3.1"
           python -m pip install -e ".[dev]"
       - name: テストを実行
         run: python -m pytest -q
