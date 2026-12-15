@@ -1,5 +1,5 @@
 """
-ytdlpcli.ui
+ytdlpcli.presentation.ui
 ~~~~~~~~~~~
 
 ユーザーインターフェース関連の機能を提供します。
@@ -7,17 +7,18 @@ ytdlpcli.ui
 
 from __future__ import annotations
 
-from typing import List, Tuple, Optional
-
 from rich.console import Console
-from rich.table import Table
-from rich.prompt import Prompt, IntPrompt
+from rich.markup import escape
 from rich.panel import Panel
+from rich.progress import BarColumn, Progress, TaskID, TextColumn
+from rich.prompt import IntPrompt, Prompt
+from rich.table import Table
 from rich.text import Text
 
-from .domain.config import AppConfig
-from .exceptions import FormatFetchError
-from .formats import list_video_formats
+from ..application.config import ConfigLoadResult
+from ..domain.config import AppConfig
+from ..domain.download import DownloadResult, ProgressSnapshot
+from ..domain.formats import VideoFormat
 
 console = Console()
 
@@ -95,8 +96,22 @@ class Formatter:
         lines = [line.strip() for line in tail.splitlines() if line.strip()]
         detail = "\n".join(lines[-max_lines:])
         if len(detail) > max_chars:
-            detail = "…" + detail[-(max_chars - 1):]
+            detail = "…" + detail[-(max_chars - 1) :]
         return detail
+
+    @staticmethod
+    def video_label(fmt: VideoFormat) -> str:
+        # UI向けに簡潔なラベルを作る
+        res = (
+            f"{fmt.width}x{fmt.height}"
+            if fmt.width and fmt.height
+            else (f"{fmt.height}p" if fmt.height else "unknown")
+        )
+        fps = f"{int(fmt.fps)}fps" if fmt.fps else ""
+        tbr = f"{int(fmt.tbr)}kbps" if fmt.tbr else ""
+        size = f"{fmt.filesize / 1024 / 1024:.0f}MiB" if fmt.filesize else ""
+        parts = [part for part in [res, fps, fmt.ext, fmt.vcodec, tbr, size] if part]
+        return " / ".join(parts)
 
 
 class FormatSelector:
@@ -117,47 +132,38 @@ class FormatSelector:
         choice = Prompt.ask("> ", choices=["1", "2", "3", "4"], default=default)
         return {"1": "auto", "2": "mp4", "3": "ask", "4": "audio"}[choice]
 
-    def select_by_number(self, url: str, limit: int) -> str:
-        """
-        自動でフォーマットを取得→上位N件を表示→番号選択。
-        返り値はyt-dlp -f に渡す format 文字列（video_id + bestaudio）。
-        """
-        try:
-            formats = list_video_formats(url)
-        except FormatFetchError as exc:
+    def announce(self, url: str) -> None:
+        self.console.print(Panel.fit(Text(f"フォーマット選択: {url}"), title="選択", border_style="cyan"))
+
+    def fallback(self, error: str | None) -> None:
+        if error is None:
             self.console.print(
-                Text(f"フォーマット取得に失敗したため、最高品質（自動）を使用します: {exc}", style="yellow")
+                "[yellow]フォーマット取得に失敗、最高品質（自動）にフォールバックします。[/yellow]"
             )
-            return "bestvideo+bestaudio/best"
-        if not formats:
-            self.console.print("[yellow]フォーマット取得に失敗、最高品質（自動）にフォールバックします。[/yellow]")
-            return "bestvideo+bestaudio/best"
+        else:
+            self.console.print(
+                Text(f"フォーマット取得に失敗したため、最高品質（自動）を使用します: {error}", style="yellow")
+            )
 
-        top_formats = formats[:limit]
-
+    def select_by_number(self, formats: list[VideoFormat]) -> int:
         table = Table(title="映像フォーマット候補（上位）", show_lines=True)
         table.add_column("No", justify="right")
         table.add_column("format_id", justify="right")
         table.add_column("概要")
 
-        for index, fmt in enumerate(top_formats, start=1):
-            table.add_row(str(index), Text(fmt.format_id), Text(fmt.label))
+        for index, fmt in enumerate(formats, start=1):
+            table.add_row(str(index), Text(fmt.format_id), Text(Formatter.video_label(fmt)))
 
         self.console.print(table)
         selected_index = IntPrompt.ask("選択番号", default=1)
-        if selected_index < 1 or selected_index > len(top_formats):
+        if selected_index < 1 or selected_index > len(formats):
             self.console.print("[yellow]範囲外のため 1 を採用します。[/yellow]")
             selected_index = 1
 
-        chosen = top_formats[selected_index - 1]
-        # 音声は bestaudio を付与（安定）
-        return f"{chosen.format_id}+bestaudio/best"
+        return selected_index
 
 
-def print_summary(
-    results: List[Tuple[str, int, Optional[str], str]],
-    continue_on_error: bool
-) -> None:
+def print_summary(results: list[DownloadResult], continue_on_error: bool) -> None:
     """結果サマリーを表示"""
     if not continue_on_error and any(rc not in (0, 130) for (_, rc, _, _) in results):
         console.print("[yellow]エラーが発生したため残りを中断しました。[/yellow]")
@@ -183,3 +189,64 @@ def print_summary(
         )
 
     console.print(table)
+
+
+class RichProgress:
+    def __init__(self):
+        self.display = Progress(
+            TextColumn("[bold]DL[/bold]"),
+            BarColumn(),
+            TextColumn("{task.fields[pct]}"),
+            TextColumn("{task.fields[dl]}"),
+            TextColumn("{task.fields[speed]}"),
+            TextColumn("{task.fields[eta]}"),
+            TextColumn("•"),
+            TextColumn("{task.description}"),
+            console=console,
+            transient=False,
+            refresh_per_second=8,
+        )
+
+    def add(self, url: str) -> TaskID:
+        return self.display.add_task(
+            description=escape(Formatter.short_url(url)),
+            total=1.0,
+            pct="--.-%",
+            dl="-- / --",
+            speed="--",
+            eta="--",
+        )
+
+    def update(self, task: int, snapshot: ProgressSnapshot) -> None:
+        downloaded, total = snapshot.downloaded, snapshot.total
+        fraction = min(downloaded / total, 1.0) if total > 0 and downloaded >= 0 else 0.0
+        self.display.update(
+            TaskID(task),
+            completed=fraction,
+            total=1.0,
+            pct=Formatter.percent(downloaded, total),
+            dl=Formatter.download(downloaded, total),
+            speed=Formatter.speed(snapshot.speed),
+            eta=Formatter.eta(snapshot.eta),
+        )
+
+    def finish(self, task: int, url: str, code: int) -> None:
+        status = "done" if code == 0 else "cancelled" if code == 130 else f"error {code}"
+        self.display.update(
+            TaskID(task),
+            completed=1.0 if code == 0 else None,
+            description=f"{escape(Formatter.short_url(url))} ({status})",
+        )
+
+    def error(self, message: str) -> None:
+        console.print(Text(message, style="red"))
+
+
+def show_recovery(result: ConfigLoadResult) -> None:
+    if result.backup_path:
+        console.print(Text(f"不正な設定ファイルを退避しました: {result.backup_path}", style="yellow"))
+        if result.corrected_fields:
+            fields = ", ".join(result.corrected_fields)
+            console.print(Text(f"不正値を既定値へ補正しました: {fields}", style="yellow"))
+        else:
+            console.print(Text("既定の設定ファイルを再生成しました。", style="yellow"))

@@ -6,11 +6,13 @@ import os
 import signal
 import sys
 import threading
+from unittest.mock import Mock, patch
 
 import pytest
-from unittest.mock import Mock, patch
-from ytdlpcli.runner import YtDlpJob, _parse_progress_value, ProgressSnapshot
+
+from ytdlpcli.domain.download import ProgressSnapshot
 from ytdlpcli.exceptions import YtdlpNotFoundError
+from ytdlpcli.infrastructure.ytdlp import YtDlpJob, _parse_progress_value
 
 
 def test_parse_progress_value():
@@ -73,7 +75,7 @@ def test_terminate_signals_process_group():
     mock_proc.poll.return_value = None
     job._proc = mock_proc
 
-    with patch("ytdlpcli.runner.os.killpg") as killpg, patch("threading.Timer"):
+    with patch("ytdlpcli.infrastructure.ytdlp.os.killpg") as killpg, patch("threading.Timer"):
         job.terminate()
         killpg.assert_called_once_with(mock_proc.pid, signal.SIGTERM)
 
@@ -212,7 +214,7 @@ def test_wait_stops_and_reaps_process_when_output_processing_fails(local_job, mo
         "import time; print('[ytdlpcli] downloaded=1 total=2 eta=0 speed=1'); "
         "time.sleep(30)"
     )
-    monkeypatch.setattr("ytdlpcli.runner._parse_progress_value", Mock(side_effect=ValueError("parse")))
+    monkeypatch.setattr("ytdlpcli.infrastructure.ytdlp._parse_progress_value", Mock(side_effect=ValueError("parse")))
     local_job.start()
 
     with pytest.raises(ValueError, match="parse"):

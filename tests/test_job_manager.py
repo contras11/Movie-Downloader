@@ -1,23 +1,25 @@
 """
-job_manager.py のテスト
+ダウンロードと中断処理のテスト
 """
 
 import signal
 import threading
+from unittest.mock import Mock
 
 import pytest
-from ytdlpcli.domain.config import AppConfig
-from ytdlpcli.job_manager import (
+
+from ytdlpcli.application.download import (
     CancelController,
-    DownloadSpec,
-    JobManager,
-    _format_string_for_mode,
     _run_one,
-    managed_signal_handlers,
+    create_jobs,
+    execute_parallel,
 )
-from ytdlpcli.runner import ProgressSnapshot, YtDlpJob
+from ytdlpcli.domain.config import AppConfig
+from ytdlpcli.domain.download import DownloadSpec, ProgressSnapshot
+from ytdlpcli.domain.formats import format_string_for_mode
 from ytdlpcli.exceptions import YtdlpNotFoundError
-from unittest.mock import Mock
+from ytdlpcli.infrastructure.system import managed_signal_handlers
+from ytdlpcli.infrastructure.ytdlp import YtDlpJob
 
 
 def test_cancel_controller_initial_state():
@@ -43,12 +45,12 @@ def test_cancel_controller_cancel_all():
 
 def test_format_string_for_mode_auto():
     """autoモードのフォーマット文字列が正しい"""
-    assert _format_string_for_mode("auto") == "bestvideo+bestaudio/best"
+    assert format_string_for_mode("auto") == "bestvideo+bestaudio/best"
 
 
 def test_format_string_for_mode_mp4():
     """mp4モードのフォーマット文字列が正しい"""
-    result = _format_string_for_mode("mp4")
+    result = format_string_for_mode("mp4")
     assert "mp4" in result
     assert "bestvideo" in result
 
@@ -56,14 +58,12 @@ def test_format_string_for_mode_mp4():
 def test_format_string_for_mode_invalid():
     """無効なモードでValueErrorが発生する"""
     with pytest.raises(ValueError):
-        _format_string_for_mode("invalid")
+        format_string_for_mode("invalid")
 
 
 def test_create_jobs_keeps_audio_mode_in_each_spec():
     """音声モードが暗黙状態ではなくジョブ仕様へ保持される"""
-    manager = JobManager(AppConfig(), CancelController())
-
-    specs = manager.create_jobs(["https://example.com/a", "https://example.com/b"], "audio")
+    specs = create_jobs(["https://example.com/a", "https://example.com/b"], "audio", 12, Mock(), Mock())
 
     assert [spec.audio_only for spec in specs] == [True, True]
     assert all(spec.format_selector == "bestaudio/best" for spec in specs)
@@ -137,13 +137,13 @@ def test_failure_cancels_queue_before_worker_returns():
 
 
 @pytest.mark.parametrize("dependency_error", [False, True])
-def test_worker_stops_queued_jobs_before_polling(monkeypatch, dependency_error):
+def test_worker_stops_queued_jobs_before_polling(dependency_error):
     """失敗が発生したワーカー自身が、待機中ジョブの開始を止める"""
     controller = CancelController()
-    manager = JobManager(AppConfig(max_workers=1, continue_on_error=dependency_error), controller)
+    cfg = AppConfig(max_workers=1, continue_on_error=dependency_error)
     instances = []
 
-    def make_job(**kwargs):
+    def make_job(spec, cfg):
         job = Mock(spec=YtDlpJob, output_path=None, stderr_tail="failure")
         job.wait.return_value = 1
         job.poll_progress.return_value = ProgressSnapshot()
@@ -152,9 +152,8 @@ def test_worker_stops_queued_jobs_before_polling(monkeypatch, dependency_error):
         instances.append(job)
         return job
 
-    monkeypatch.setattr("ytdlpcli.job_manager.YtDlpJob", make_job)
     specs = [DownloadSpec(f"https://example.invalid/{i}", "best", False) for i in range(3)]
-    results = manager.execute_parallel(specs, Mock())
+    results = execute_parallel(specs, cfg, controller, make_job, Mock())
 
     instances[0].start.assert_called_once()
     for job in instances[1:]:
@@ -191,3 +190,37 @@ def test_completed_jobs_are_not_terminated_again():
     controller.cancel_all("user")
 
     job.terminate.assert_not_called()
+
+
+def test_ask_mode_ranks_and_limits_choices_for_each_url():
+    from ytdlpcli.domain.formats import VideoFormat
+
+    low = VideoFormat("1", "mp4", None, 480, 25, "h264", None, None)
+    high = VideoFormat("2", "mp4", None, 1080, 30, "h264", None, None)
+    fetch = Mock(side_effect=[[low, high], []])
+    view = Mock()
+    view.select_by_number.return_value = 1
+    specs = create_jobs(["a", "b"], "ask", 1, fetch, view)
+
+    view.select_by_number.assert_called_once_with([high])
+    view.fallback.assert_called_once_with(None)
+    assert specs == [
+        DownloadSpec("a", "2+bestaudio/best", False),
+        DownloadSpec("b", "bestvideo+bestaudio/best", False),
+    ]
+
+
+@pytest.mark.parametrize(
+    "codes,user,expected",
+    [
+        ([0, 0], False, 0),
+        ([0, 1, 130], False, 1),
+        ([130, 2], False, 2),
+        ([2, 130], True, 130),
+    ],
+)
+def test_download_exit_code(codes, user, expected):
+    from ytdlpcli.domain.download import DownloadResult, exit_code
+
+    results = [DownloadResult("url", code, None, "") for code in codes]
+    assert exit_code(results, user) == expected

@@ -1,5 +1,5 @@
 """
-ytdlpcli.runner
+ytdlpcli.infrastructure.ytdlp
 ~~~~~~~~~~~~~~~
 
 yt-dlpをsubprocessで起動し、進捗を取得します。
@@ -12,10 +12,10 @@ import re
 import signal
 import subprocess
 import threading
-from dataclasses import dataclass
-from typing import Optional
 
-from .exceptions import YtdlpNotFoundError
+from ..domain.config import AppConfig
+from ..domain.download import DownloadSpec, ProgressSnapshot
+from ..exceptions import YtdlpNotFoundError
 
 _PROGRESS_RE = re.compile(
     r"^\[ytdlpcli\]\s+downloaded=(?P<downloaded>\S+)\s+total=(?P<total>\S+)\s+eta=(?P<eta>\S+)\s+speed=(?P<speed>\S+)\s*$"
@@ -26,16 +26,8 @@ def _parse_progress_value(value: str) -> int:
     # yt-dlpの進捗はNAが混じるため、安全に数値化
     try:
         return int(float(value))
-    except Exception:
+    except (ValueError, OverflowError):
         return -1
-
-
-@dataclass
-class ProgressSnapshot:
-    downloaded: int = 0
-    total: int = 0
-    eta: int = -1
-    speed: int = -1
 
 
 class YtDlpJob:
@@ -44,8 +36,16 @@ class YtDlpJob:
     複数並列でも安全に扱えるよう、終了/停止制御を明示的に持つ。
     """
 
-    def __init__(self, url: str, fmt: str, download_dir: str, merge_output_format: str, retries: int,
-                 audio_only: bool = False, audio_format: str = "mp3"):
+    def __init__(
+        self,
+        url: str,
+        fmt: str,
+        download_dir: str,
+        merge_output_format: str,
+        retries: int,
+        audio_only: bool = False,
+        audio_format: str = "mp3",
+    ):
         self.url = url
         self.fmt = fmt
         self.download_dir = download_dir
@@ -54,13 +54,13 @@ class YtDlpJob:
         self.audio_only = audio_only
         self.audio_format = audio_format
 
-        self._proc: Optional[subprocess.Popen] = None
+        self._proc: subprocess.Popen | None = None
         self._lock = threading.RLock()
-        self._stop_timer: Optional[threading.Timer] = None
+        self._stop_timer: threading.Timer | None = None
         self._progress = ProgressSnapshot()
 
-        self.output_path: Optional[str] = None  # 成功時に推定される最終出力（完全保証はしない）
-        self.returncode: Optional[int] = None
+        self.output_path: str | None = None  # 成功時に推定される最終出力（完全保証はしない）
+        self.returncode: int | None = None
         self.stderr_tail: str = ""
 
     def start(self) -> None:
@@ -107,8 +107,7 @@ class YtDlpJob:
             self.fmt,
         ]
         if self.audio_only:
-            cmd += ["-x", "--audio-format", self.audio_format, "--audio-quality", "0",
-                    "--embed-thumbnail"]
+            cmd += ["-x", "--audio-format", self.audio_format, "--audio-quality", "0", "--embed-thumbnail"]
         else:
             cmd += ["--merge-output-format", self.merge_output_format]
         cmd += [
@@ -199,3 +198,15 @@ class YtDlpJob:
                 self.returncode = rc
             self.stderr_tail = "\n".join(tail_lines)
         return rc
+
+
+def make_job(spec: DownloadSpec, cfg: AppConfig) -> YtDlpJob:
+    return YtDlpJob(
+        url=spec.url,
+        fmt=spec.format_selector,
+        download_dir=cfg.download_dir,
+        merge_output_format=cfg.merge_output_format,
+        retries=cfg.retries,
+        audio_only=spec.audio_only,
+        audio_format=cfg.audio_format,
+    )

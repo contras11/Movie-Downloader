@@ -8,10 +8,10 @@ from unittest.mock import patch
 
 import pytest
 
-from ytdlpcli.domain.config import AppConfig
 from ytdlpcli.application.config import load_config_with_recovery
-from ytdlpcli.infrastructure.config import JsonConfigStore
+from ytdlpcli.domain.config import AppConfig
 from ytdlpcli.exceptions import ConfigError
+from ytdlpcli.infrastructure.config import JsonConfigStore
 
 
 def test_malformed_json_is_backed_up_and_recreated(tmp_path):
@@ -55,13 +55,15 @@ def test_backup_name_is_collision_safe(tmp_path):
 def test_invalid_values_are_corrected_while_valid_values_are_kept(tmp_path):
     config_path = tmp_path / "config.json"
     config_path.write_text(
-        json.dumps({
-            "download_dir": "/tmp/movies",
-            "max_workers": 0,
-            "retries": True,
-            "format_mode": "audio",
-            "audio_format": "invalid",
-        }),
+        json.dumps(
+            {
+                "download_dir": "/tmp/movies",
+                "max_workers": 0,
+                "retries": True,
+                "format_mode": "audio",
+                "audio_format": "invalid",
+            }
+        ),
         encoding="utf-8",
     )
 
@@ -128,9 +130,11 @@ def test_read_error_does_not_replace_existing_config(tmp_path):
     original = '{"max_workers": 5}'
     config_path.write_text(original, encoding="utf-8")
 
-    with patch("builtins.open", side_effect=PermissionError("permission denied")):
-        with pytest.raises(ConfigError, match="読み込"):
-            load_config_with_recovery(JsonConfigStore(str(config_path)))
+    with (
+        patch("builtins.open", side_effect=PermissionError("permission denied")),
+        pytest.raises(ConfigError, match="読み込"),
+    ):
+        load_config_with_recovery(JsonConfigStore(str(config_path)))
 
     assert config_path.read_text(encoding="utf-8") == original
     assert list(tmp_path.iterdir()) == [config_path]

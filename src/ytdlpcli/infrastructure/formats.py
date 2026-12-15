@@ -4,38 +4,11 @@ import json
 import os
 import signal
 import subprocess
-from dataclasses import dataclass
-from typing import List, Optional
 
-from .exceptions import YtdlpNotFoundError, FormatFetchError
+from ..domain.formats import VideoFormat
+from ..exceptions import FormatFetchError, YtdlpNotFoundError
 
 FORMAT_FETCH_TIMEOUT_SECONDS = 60
-
-
-@dataclass(frozen=True)
-class VideoFormat:
-    format_id: str
-    ext: str
-    width: Optional[int]
-    height: Optional[int]
-    fps: Optional[float]
-    vcodec: str
-    tbr: Optional[float]  # total bitrate (kbps)
-    filesize: Optional[int]  # bytes (may be None)
-
-    @property
-    def label(self) -> str:
-        # UI向けに簡潔なラベルを作る
-        res = (
-            f"{self.width}x{self.height}"
-            if self.width and self.height
-            else (f"{self.height}p" if self.height else "unknown")
-        )
-        fps = f"{int(self.fps)}fps" if self.fps else ""
-        tbr = f"{int(self.tbr)}kbps" if self.tbr else ""
-        size = f"{self.filesize/1024/1024:.0f}MiB" if self.filesize else ""
-        parts = [part for part in [res, fps, self.ext, self.vcodec, tbr, size] if part]
-        return " / ".join(parts)
 
 
 def fetch_info_json(url: str) -> dict:
@@ -78,10 +51,10 @@ def fetch_info_json(url: str) -> dict:
     return info
 
 
-def list_video_formats(url: str) -> List[VideoFormat]:
+def list_video_formats(url: str) -> list[VideoFormat]:
     info = fetch_info_json(url)
     formats = info.get("formats", [])
-    out: List[VideoFormat] = []
+    out: list[VideoFormat] = []
 
     for fmt in formats:
         vcodec = fmt.get("vcodec")
@@ -106,13 +79,4 @@ def list_video_formats(url: str) -> List[VideoFormat]:
             )
         )
 
-    # 高画質優先でソート：height -> fps -> tbr
-    def key(fmt: VideoFormat):
-        return (
-            fmt.height or 0,
-            fmt.fps or 0,
-            fmt.tbr or 0,
-        )
-
-    out.sort(key=key, reverse=True)
     return out

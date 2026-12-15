@@ -1,13 +1,14 @@
 """ui.py のテスト"""
 
 from io import StringIO
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 from rich.console import Console
 
+from ytdlpcli.application.download import create_jobs
 from ytdlpcli.exceptions import FormatFetchError, YtdlpNotFoundError
-from ytdlpcli.ui import Formatter, FormatSelector, print_summary
+from ytdlpcli.presentation.ui import FormatSelector, Formatter, print_summary
 
 
 def test_format_bytes():
@@ -83,10 +84,10 @@ def test_format_selector_falls_back_when_format_fetch_fails():
     output = StringIO()
     selector = FormatSelector(Console(file=output, force_terminal=False))
 
-    with patch("ytdlpcli.ui.list_video_formats", side_effect=FormatFetchError("network error")):
-        selected = selector.select_by_number("https://example.com/video", 12)
+    fetch = Mock(side_effect=FormatFetchError("network error"))
+    jobs = create_jobs(["https://example.com/video"], "ask", 12, fetch, selector)
 
-    assert selected == "bestvideo+bestaudio/best"
+    assert jobs[0].format_selector == "bestvideo+bestaudio/best"
     assert "最高品質" in output.getvalue()
 
 
@@ -94,16 +95,15 @@ def test_format_selector_does_not_hide_missing_ytdlp():
     """依存不足は自動フォールバックせず上位へ伝える"""
     selector = FormatSelector(Console(file=StringIO(), force_terminal=False))
 
-    with patch("ytdlpcli.ui.list_video_formats", side_effect=YtdlpNotFoundError()):
-        with pytest.raises(YtdlpNotFoundError):
-            selector.select_by_number("https://example.com/video", 12)
+    with pytest.raises(YtdlpNotFoundError):
+        create_jobs(["https://example.com/video"], "ask", 12, Mock(side_effect=YtdlpNotFoundError()), selector)
 
 
 def test_summary_displays_log_markup_as_plain_text():
     """URLやログ内の角括弧をRichマークアップとして解釈しない"""
     output = StringIO()
 
-    with patch("ytdlpcli.ui.console", Console(file=output, force_terminal=False, width=120)):
+    with patch("ytdlpcli.presentation.ui.console", Console(file=output, force_terminal=False, width=120)):
         print_summary([("https://example.com/[video]", 1, None, "[error] denied")], True)
 
     rendered = output.getvalue()
