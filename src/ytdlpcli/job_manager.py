@@ -21,7 +21,7 @@ from rich.markup import escape
 from rich.text import Text
 
 from .runner import YtDlpJob
-from .config import AppConfig
+from .domain.config import AppConfig
 from .exceptions import YtdlpNotFoundError
 from .ui import Formatter, FormatSelector, console
 

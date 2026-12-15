@@ -1,19 +1,16 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import replace
 import os
 from typing import List, Optional
 
 from rich.progress import Progress, BarColumn, TextColumn
 from rich.text import Text
 
-from .config import (
-    load_config_with_recovery,
-    save_config,
-    DEFAULT_CONFIG_PATH,
-    AUDIO_FORMATS,
-    FORMAT_MODES,
-)
+from .application.config import load_config_with_recovery, update_config
+from .domain.config import AUDIO_FORMATS, FORMAT_MODES
+from .infrastructure.config import JsonConfigStore
 from .exceptions import UrlFileReadError, YtdlpCliError
 from .ui import FormatSelector, print_summary, console
 from .job_manager import JobManager, CancelController, managed_signal_handlers
@@ -69,8 +66,11 @@ def _read_urls_from_args(args) -> List[str]:
     return urls
 
 
+DEFAULT_CONFIG_PATH = os.path.expanduser("~/.ytdlpcli.json")
+
+
 def _load_config_for_cli():
-    result = load_config_with_recovery(DEFAULT_CONFIG_PATH)
+    result = load_config_with_recovery(JsonConfigStore(DEFAULT_CONFIG_PATH))
     if result.backup_path:
         console.print(Text(f"不正な設定ファイルを退避しました: {result.backup_path}", style="yellow"))
         if result.corrected_fields:
@@ -103,31 +103,28 @@ def _nonempty_string(value: str) -> str:
 
 def _cmd_init_config(args) -> int:
     cfg = _load_config_for_cli()
-    save_config(cfg, DEFAULT_CONFIG_PATH)
+    JsonConfigStore(DEFAULT_CONFIG_PATH).save(cfg)
     console.print(Text(f"設定ファイルを作成/更新しました: {DEFAULT_CONFIG_PATH}"))
     return 0
+
+
+def _config_changes(args, prefix: str = "") -> dict:
+    changes = {}
+    for name in ("workers", "prevent_sleep", "download_dir", "retries", "format_list_limit",
+                 "continue_on_error", "merge_output_format", "audio_format"):
+        value = getattr(args, prefix + name)
+        if value is not None:
+            key = "max_workers" if name == "workers" else name
+            changes[key] = os.path.expanduser(value) if name == "download_dir" else value
+    if prefix and args.set_mode is not None:
+        changes["format_mode"] = args.set_mode
+    return changes
 
 
 def _cmd_run(args) -> int:
     cfg = _load_config_for_cli()
 
-    # 引数で上書き
-    if args.workers is not None:
-        cfg.max_workers = args.workers
-    if args.prevent_sleep is not None:
-        cfg.prevent_sleep = args.prevent_sleep
-    if args.download_dir is not None:
-        cfg.download_dir = os.path.expanduser(args.download_dir)
-    if args.retries is not None:
-        cfg.retries = args.retries
-    if args.format_list_limit is not None:
-        cfg.format_list_limit = args.format_list_limit
-    if args.continue_on_error is not None:
-        cfg.continue_on_error = args.continue_on_error
-    if args.merge_output_format is not None:
-        cfg.merge_output_format = args.merge_output_format
-    if args.audio_format is not None:
-        cfg.audio_format = args.audio_format
+    cfg = replace(cfg, **_config_changes(args))
 
     urls = _read_urls_from_args(args)
     if not urls:
@@ -191,37 +188,9 @@ def _cmd_run(args) -> int:
 def _cmd_config(args) -> int:
     cfg = _load_config_for_cli()
 
-    changed = False
-    if args.set_download_dir is not None:
-        cfg.download_dir = os.path.expanduser(args.set_download_dir)
-        changed = True
-    if args.set_workers is not None:
-        cfg.max_workers = args.set_workers
-        changed = True
-    if args.set_mode is not None:
-        cfg.format_mode = args.set_mode
-        changed = True
-    if args.set_prevent_sleep is not None:
-        cfg.prevent_sleep = args.set_prevent_sleep
-        changed = True
-    if args.set_format_list_limit is not None:
-        cfg.format_list_limit = args.set_format_list_limit
-        changed = True
-    if args.set_retries is not None:
-        cfg.retries = args.set_retries
-        changed = True
-    if args.set_continue_on_error is not None:
-        cfg.continue_on_error = args.set_continue_on_error
-        changed = True
-    if args.set_merge_output_format is not None:
-        cfg.merge_output_format = args.set_merge_output_format
-        changed = True
-    if args.set_audio_format is not None:
-        cfg.audio_format = args.set_audio_format
-        changed = True
-
-    if changed:
-        save_config(cfg, DEFAULT_CONFIG_PATH)
+    changes = _config_changes(args, prefix="set_")
+    if changes:
+        update_config(JsonConfigStore(DEFAULT_CONFIG_PATH), cfg, changes)
         console.print(Text(f"設定を更新しました: {DEFAULT_CONFIG_PATH}"))
     else:
         console.print(Text(f"設定ファイル: {DEFAULT_CONFIG_PATH}"))

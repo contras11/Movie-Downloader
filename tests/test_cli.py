@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 import pytest
 
 from ytdlpcli.cli import _cmd_run, _read_urls_from_args, _read_urls_interactive, build_parser, main
-from ytdlpcli.config import AppConfig
+from ytdlpcli.domain.config import AppConfig
 from ytdlpcli.exceptions import UrlFileReadError, YtdlpCliError
 
 

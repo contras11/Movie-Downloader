@@ -6,7 +6,7 @@ import signal
 import threading
 
 import pytest
-from ytdlpcli.config import AppConfig
+from ytdlpcli.domain.config import AppConfig
 from ytdlpcli.job_manager import (
     CancelController,
     DownloadSpec,

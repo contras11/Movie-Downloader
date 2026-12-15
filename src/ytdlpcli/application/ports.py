@@ -1,0 +1,9 @@
+from typing import Protocol
+
+from ..domain.config import AppConfig
+
+
+class ConfigStore(Protocol):
+    def read(self) -> object: ...
+    def backup(self) -> str: ...
+    def save(self, cfg: AppConfig) -> None: ...

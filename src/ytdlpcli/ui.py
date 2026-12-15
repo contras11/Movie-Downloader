@@ -15,7 +15,7 @@ from rich.prompt import Prompt, IntPrompt
 from rich.panel import Panel
 from rich.text import Text
 
-from .config import AppConfig
+from .domain.config import AppConfig
 from .exceptions import FormatFetchError
 from .formats import list_video_formats
 
